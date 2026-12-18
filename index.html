@@ -2423,7 +2423,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--ember);}
             <h3>مفيش حركات مسجّلة</h3><p>غيّر اليوم أو الفلاتر، أو استنى أول حركة من المستخدمين</p>
           </div>
         </div>
-        <div style="text-align:center;margin-top:12px;"><button class="btn btn-ghost" id="tkMore" type="button" style="display:none;">اعرض أكتر</button></div>
+        <div style="text-align:center;margin-top:12px;"><button class="btn btn-ghost" id="tkMore" type="button" style="display:none;">اعرض أكتر</button> <button class="btn btn-ghost" id="tkAll" type="button" style="display:none;">حمّل كل حركات اليوم</button></div>
       </div>
     </div>
 
@@ -3420,7 +3420,7 @@ let takeawayCustomers = [];
   // بصمة نسخة الكود — بتتغيّر يدويًا مع كل نسخة جديدة بترفعها. الهدف إننا نقدر نتأكد إن جهاز
   // معيّن شغال بأحدث نسخة فعلًا ولا لسه واقف على نسخة قديمة متخبّية في كاش المتصفح (خصوصًا بعد
   // أي إصلاح مهم زي حماية بيانات المستخدمين) — ظاهرة في زرار "تشخيص مشكلة الحفظ".
-  const APP_BUILD = '2026-12-18 v46 (تحديث تلقائي من اللينك + Tracker + قفل 7 ساعات) · ملف 92';
+  const APP_BUILD = '2026-12-18 v47 (Tracker أخف: إرسال كل 3 دقايق وكتابة واحدة) · ملف 93';
   const appDiag = { errors: [], writesStarted: 0, writesFinished: 0, lastWriteStartedAt: null, lastWriteOkAt: null, lastWriteErrorAt: null, stuckWarned: false };
   function logDiagError(source, msg){
     appDiag.errors.unshift({ ts: Date.now(), source, msg: String(msg).slice(0,300) });
@@ -15131,9 +15131,10 @@ function pmApplyDeps(){
 
   // ============ (ملف 91) Tracker — تسجيل كل ضغطة لكل مستخدم + تبويب متابعة للمدير العام ============
   // كل ضغطة/اختيار/تنقّل بيتسجّل محليًا ويتبعت لـ Firestore مجمّع كل 30 ثانية (مستند واحد لكل دفعة)
-  // عشان الاستهلاك مايزيدش. المجموعات: trackerLogs (الدفعات) + trackerPresence (آخر حالة لكل مستخدم/جهاز).
+  // (ملف 93) تخفيف الاستهلاك: إرسال كل 3 دقايق بدل 30 ثانية، وكتابة واحدة لكل دفعة (حالة المستخدم جوه نفس المستند
+  // بدل مستند presence منفصل)، ومن غير أي كتابة لو مفيش حركة. المجموعة: trackerLogs بس.
   // مفيش أي نص بيكتبه المستخدم بيتسجّل — اسم الزرار/الخانة والصفحة بس.
-  const TK_FLUSH_MS = 30000, TK_MAX_BUF = 40, TK_BEAT_MS = 120000, TK_ONLINE_MS = 240000, TK_PAGE = 300;
+  const TK_FLUSH_MS = 180000, TK_MAX_BUF = 150, TK_MIN_GAP = 60000, TK_ONLINE_MS = 420000, TK_PAGE = 300, TK_LIVE_LIMIT = 250;
   const TK_VIEW_LBL = { dashboard:'لوحة التحكم', complaints:'الشكاوى', items:'الأصناف', suggestions:'المقترحات', hallVisits:'زيارات العملاء', customers:'العملاء', plans:'خطط العلاج', reports:'التقارير', settings:'الإعدادات', tracker:'Tracker' };
   const TK_SUB_LBL = { hall:'صالة', delivery:'ديلفري', takeaway:'تيك أواي' };
   const TK_KIND = { c:['ضغطة','#4C6C93'], s:['اختيار','#AD8A3F'], n:['تنقّل','#3F7D63'], l:['جلسة','#7A5C8E'] };
@@ -15188,30 +15189,30 @@ function pmApplyDeps(){
     TK.lastSig = sig; TK.lastSigAt = now;
     const ev = { t:now, v:tkViewLabel(), k, a:tkClean(a, 70) };
     if(x) ev.x = tkClean(x, 70);
-    TK.buf.push(ev);
-    if(TK.buf.length >= TK_MAX_BUF) tkFlush();
+    TK.buf.push(ev); tkSaveBuf();
+    if(TK.buf.length >= TK_MAX_BUF) tkFlush(true);
   }
-  function tkPresenceData(extra){
-    const last = TK.buf.length ? TK.buf[TK.buf.length-1] : null;
-    const d = { uid: currentUser.id, name: currentUser.name || currentUser.username || '', role: currentUser.role || 'staff', dev: tkDevKind(), devId: TK.dev, view: tkViewLabel(), lastTs: Date.now(), hidden: document.visibilityState==='hidden' };
-    if(last){ d.lastAct = last.a; d.lastActTs = last.t; }
-    return Object.assign(d, extra||{});
-  }
-  // بيبعت الدفعة الحالية + آخر حالة للمستخدم. مش بيستخدم trackWrite عشان مايطلّعش تحذير "في حفظ شغال" للمستخدم
-  function tkFlush(extra){
-    if(!db || !currentUser) { TK.buf = []; return; }
-    const evs = TK.buf; const now = Date.now();
-    const viewChanged = tkViewLabel() !== TK.lastView;
-    if(!evs.length && !extra && !viewChanged && now - TK.lastWrite < TK_BEAT_MS) return;
+  // الحركات اللي لسه ماتبعتتش بتتحفظ على الجهاز، فلو الصفحة اتقفلت قبل الإرسال بتتبعت مع أول فتح جاي
+  function tkSaveBuf(){ try{ if(currentUser) localStorage.setItem('bm_tk_buf', JSON.stringify({ uid: currentUser.id, ev: TK.buf.slice(-TK_MAX_BUF) })); }catch(e){} }
+  // بيبعت الدفعة الحالية ككتابة واحدة. force=false بيحترم حد أدنى دقيقة بين كل كتابة والتانية.
+  // مش بيستخدم trackWrite عشان مايطلّعش تحذير "في حفظ شغال" للمستخدم
+  function tkFlush(force){
+    if(!db || !currentUser) return;
+    const evs = TK.buf; if(!evs.length) return;
+    const now = Date.now();
+    if(!force && now - TK.lastWrite < TK_MIN_GAP) return;
+    const last = evs[evs.length-1];
+    const doc = { ts: now, uid: currentUser.id, name: currentUser.name || currentUser.username || '', username: currentUser.username || '', role: currentUser.role || 'staff', sid: TK.sid, dev: tkDevKind(), devId: TK.dev, view: tkViewLabel(), hidden: document.visibilityState==='hidden', n: evs.length, ev: evs };
+    if(last.k==='l' && last.a==='تسجيل خروج') doc.out = true;
+    TK.buf = []; TK.lastWrite = now; tkSaveBuf();
     try{
-      const batch = db.batch();
-      if(evs.length) batch.set(db.collection('trackerLogs').doc(), { ts: now, uid: currentUser.id, name: currentUser.name || currentUser.username || '', username: currentUser.username || '', role: currentUser.role || 'staff', sid: TK.sid, dev: tkDevKind(), n: evs.length, ev: evs });
-      batch.set(db.collection('trackerPresence').doc(String(currentUser.id) + '__' + TK.dev), tkPresenceData(extra), { merge:true });
-      TK.buf = []; TK.lastWrite = now; TK.lastView = tkViewLabel();
-      batch.commit().catch(err=>{ console.error('tracker flush', err); try{ logDiagError('tracker', err && err.message || err); }catch(e){} });
-    }catch(e){ console.error('tracker flush', e); TK.buf = []; }
+      db.collection('trackerLogs').add(doc).catch(err=>{
+        console.error('tracker flush', err); try{ logDiagError('tracker', err && err.message || err); }catch(e){}
+        TK.buf = evs.concat(TK.buf).slice(-TK_MAX_BUF); tkSaveBuf(); // فشل الإرسال: نرجّعهم للمحاولة الجاية
+      });
+    }catch(e){ console.error('tracker flush', e); }
   }
-  setInterval(()=>{ try{ if(currentUser && document.visibilityState!=='hidden') tkFlush(); }catch(e){} }, TK_FLUSH_MS);
+  setInterval(()=>{ try{ if(currentUser) tkFlush(true); }catch(e){} }, TK_FLUSH_MS);
   document.addEventListener('click', e=>{
     try{
       if(!currentUser || !e.isTrusted) return;
@@ -15232,18 +15233,19 @@ function pmApplyDeps(){
   document.addEventListener('visibilitychange', ()=>{
     try{
       if(!currentUser) return;
-      if(document.visibilityState==='hidden'){ tkLog('l', 'ساب الصفحة (قفلها أو راح لتاب تاني)'); tkFlush({ hidden:true }); }
-      else { tkLog('l', 'رجع للصفحة'); tkFlush({ hidden:false }); }
+      if(document.visibilityState==='hidden'){ tkLog('l', 'ساب الصفحة (قفلها أو راح لتاب تاني)'); tkFlush(); }
+      else tkLog('l', 'رجع للصفحة');
     }catch(e){}
   });
-  window.addEventListener('pagehide', ()=>{ try{ if(currentUser && TK.buf.length) tkFlush({ hidden:true }); }catch(e){} });
+  window.addEventListener('pagehide', ()=>{ try{ if(currentUser && TK.buf.length) tkFlush(); }catch(e){} });
   function tkOnLogin(opts){
+    try{ const st = JSON.parse(localStorage.getItem('bm_tk_buf') || 'null'); if(st && st.uid===currentUser.id && Array.isArray(st.ev) && st.ev.length && !TK.buf.length) TK.buf = st.ev.slice(-TK_MAX_BUF); }catch(e){}
     tkLog('l', (!opts || !opts.skipSave) ? 'تسجيل دخول' : 'فتح المنصة (جلسة محفوظة)');
-    tkFlush({ hidden:false, startedAt: Date.now() });
+    tkFlush();
     const b = document.getElementById('navTrackerBtn'); if(b) b.style.display = currentUser && currentUser.role==='admin' ? 'flex' : 'none';
     if(!(currentUser && currentUser.role==='admin')) tkCloseView();
   }
-  function tkOnLogout(){ tkLog('l', 'تسجيل خروج'); tkFlush({ hidden:true, loggedOut:true }); tkCloseView(); }
+  function tkOnLogout(){ tkLog('l', 'تسجيل خروج'); tkFlush(true); tkCloseView(); }
 
   // ---------- شاشة المدير ----------
   const tkTime = ts=> new Date(ts).toLocaleTimeString('ar-EG', { hour:'2-digit', minute:'2-digit', second:'2-digit' });
@@ -15266,20 +15268,31 @@ function pmApplyDeps(){
   }
   function tkStatus(p){
     if(p.loggedOut) return ['off','خرج'];
-    if(Date.now() - (p.lastTs||0) > TK_ONLINE_MS) return ['off','مش متصل'];
-    return p.hidden ? ['away','الصفحة في الخلفية'] : ['on','متصل دلوقتي'];
+    if(Date.now() - (p.lastTs||0) > TK_ONLINE_MS) return ['off','مفيش نشاط'];
+    return p.hidden ? ['away','الصفحة في الخلفية'] : ['on','نشط دلوقتي'];
+  }
+  // حالة كل مستخدم/جهاز بتتحسب من آخر دفعة ليه في سجل اليوم (من غير مستندات presence منفصلة)
+  function tkPresFromDocs(){
+    const m = new Map();
+    TK.docs.forEach(d=>{
+      const key = d.uid + '__' + (d.devId || d.dev || ''); const cur = m.get(key);
+      if(cur && cur.lastTs >= d.ts) return;
+      const ev = d.ev || []; const last = ev[ev.length-1] || {};
+      m.set(key, { uid:d.uid, name:d.name || d.username || '—', role:d.role, dev:d.dev || '', view: d.view || last.v || '', lastTs:d.ts, hidden:!!d.hidden, loggedOut:!!d.out, lastAct:last.a || '', lastActTs:last.t || 0 });
+    });
+    return [...m.values()].sort((a,b)=> b.lastTs - a.lastTs);
   }
   function tkRender(){
     if(currentView!=='tracker') return;
     const isToday = TK.day === localDateStr();
     const all = tkEvents();
-    const pres = [...TK.pres].filter(p=> Date.now() - (p.lastTs||0) < 7*86400000).sort((a,b)=> (b.lastTs||0) - (a.lastTs||0));
+    const pres = tkPresFromDocs();
     const online = pres.filter(p=> tkStatus(p)[0]==='on');
     const perUser = {}; all.forEach(e=>{ perUser[e.uid] = (perUser[e.uid]||0) + 1; });
     const top = Object.entries(perUser).sort((a,b)=>b[1]-a[1])[0];
     const topName = top ? ((all.find(e=>e.uid===top[0])||{}).name || '—') : '—';
     $('#tkTiles').innerHTML = [
-      ['متصلين دلوقتي', new Set(online.map(p=>p.uid)).size, '#3F7D63'],
+      [isToday ? 'نشطين دلوقتي' : 'نشطين', isToday ? new Set(online.map(p=>p.uid)).size : '—', '#3F7D63'],
       [isToday ? 'مستخدمين اشتغلوا النهارده' : 'مستخدمين اشتغلوا في اليوم ده', Object.keys(perUser).length, '#4C6C93'],
       [isToday ? 'إجمالي الضغطات النهارده' : 'إجمالي الضغطات في اليوم ده', all.length, '#A65D3B'],
       ['الأكتر نشاطًا', top ? `${escapeHtml(topName)} <small>(${top[1]})</small>` : '—', '#AD8A3F']
@@ -15293,16 +15306,15 @@ function pmApplyDeps(){
         <div class="tk-line"><span>آخر ضغطة</span><em>${escapeHtml(p.lastAct||'—')}${p.lastActTs ? ' · ' + tkTime(p.lastActTs) : ''}</em></div>
         <div class="tk-line"><span>الجهاز</span><em>${escapeHtml(p.dev||'—')}${isToday && perUser[p.uid] ? ' · ' + perUser[p.uid] + ' ضغطة النهارده' : ''}</em></div>
       </div>`;
-    }).join('') : `<p class="muted" style="margin:0;">لسه مفيش أي مستخدم اتسجّل له نشاط. أول ما حد يفتح المنصة بالنسخة دي هيظهر هنا.</p>`;
+    }).join('') : `<p class="muted" style="margin:0;">مفيش نشاط مسجّل في اليوم ده.</p>`;
     // قايمة المستخدمين في الفلتر: من الإعدادات + أي حد ظهر في السجل
     const sel = $('#tkUser'); const cur = sel.value; const names = new Map();
     (settings.users||[]).forEach(u=> names.set(u.id, u.name || u.username || u.id));
-    TK.pres.forEach(p=>{ if(p.uid && !names.has(p.uid)) names.set(p.uid, p.name || p.uid); });
     all.forEach(e=>{ if(e.uid && !names.has(e.uid)) names.set(e.uid, e.name); });
     sel.innerHTML = `<option value="">كل المستخدمين</option>` + [...names.entries()].sort((a,b)=>String(a[1]).localeCompare(String(b[1]),'ar')).map(([id,n])=>`<option value="${escapeHtml(id)}">${escapeHtml(n)}</option>`).join('');
     if([...sel.options].some(o=>o.value===cur)) sel.value = cur;
     const rows = tkFiltered();
-    $('#tkCountLine').textContent = TK.err ? '' : (TK.loading ? 'جاري التحميل...' : `${rows.length} حركة${rows.length!==all.length ? ' من ' + all.length : ''} — ${isToday ? 'النهارده (بيتحدّث لوحده كل نص دقيقة تقريبًا)' : TK.day}`);
+    $('#tkCountLine').textContent = TK.err ? '' : (TK.loading ? 'جاري التحميل...' : `${rows.length} حركة${rows.length!==all.length ? ' من ' + all.length : ''} — ${isToday ? 'النهارده (بيتحدّث لوحده، والحركة بتوصل خلال 3 دقايق)' : TK.day}${!TK.full && TK.docs.length >= TK_LIVE_LIMIT ? ' — معروض أحدث جزء من اليوم بس' : ''}`);
     $('#tkErr').style.display = TK.err ? '' : 'none'; $('#tkErr').textContent = TK.err;
     $('#tkTbody').innerHTML = rows.slice(0, TK.shown).map(e=>{
       const kd = TK_KIND[e.k] || TK_KIND.c;
@@ -15310,17 +15322,18 @@ function pmApplyDeps(){
     }).join('');
     $('#tkEmpty').style.display = (!rows.length && !TK.err && !TK.loading) ? 'block' : 'none';
     $('#tkMore').style.display = rows.length > TK.shown ? '' : 'none';
+    $('#tkAll').style.display = (!TK.full && !TK.err && TK.docs.length >= TK_LIVE_LIMIT) ? '' : 'none';
     try{ applyCardLabels('#tkTbody'); }catch(e){}
   }
   function tkStopLogs(){ if(TK.unsubLogs){ try{ TK.unsubLogs(); }catch(e){} TK.unsubLogs = null; } }
-  function tkLoadDay(day){
-    TK.day = day || localDateStr(); TK.shown = TK_PAGE; TK.docs = []; TK.err = ''; tkStopLogs();
+  function tkLoadDay(day, full){
+    TK.day = day || localDateStr(); TK.shown = TK_PAGE; TK.docs = []; TK.err = ''; TK.full = !!full; tkStopLogs();
     if(!db){ TK.err = 'قاعدة البيانات مش متصلة.'; tkRender(); return; }
     const from = new Date(TK.day + 'T00:00:00').getTime(), to = from + 86400000;
-    const q = db.collection('trackerLogs').where('ts','>=',from).where('ts','<',to).orderBy('ts','desc').limit(600);
-    const fail = err=>{ console.error('tracker logs', err); TK.loading = false; TK.err = 'تعذّر قراءة سجل الـ Tracker من Firebase' + (err && err.code==='permission-denied' ? ' — قواعد الحماية (Rules) مش سامحة بمجموعتي trackerLogs و trackerPresence، ضيفهم بنفس صلاحيات باقي المجموعات.' : ' — ' + (err && err.message || err)); tkRender(); };
+    const q = db.collection('trackerLogs').where('ts','>=',from).where('ts','<',to).orderBy('ts','desc').limit(TK.full ? 3000 : TK_LIVE_LIMIT);
+    const fail = err=>{ console.error('tracker logs', err); TK.loading = false; TK.err = 'تعذّر قراءة سجل الـ Tracker من Firebase' + (err && err.code==='permission-denied' ? ' — قواعد الحماية (Rules) مش سامحة بمجموعة trackerLogs، ضيفها بنفس صلاحيات باقي المجموعات.' : ' — ' + (err && err.message || err)); tkRender(); };
     TK.loading = true; tkRender();
-    if(TK.day === localDateStr()){
+    if(TK.day === localDateStr() && !TK.full){
       TK.unsubLogs = q.onSnapshot(snap=>{ TK.loading = false; TK.docs = snap.docs.map(d=>d.data()); tkRender(); }, fail);
     }else{
       q.get().then(snap=>{ TK.loading = false; TK.docs = snap.docs.map(d=>d.data()); tkRender(); }).catch(fail);
@@ -15331,15 +15344,11 @@ function pmApplyDeps(){
     if(!$('#tkDate').value) $('#tkDate').value = localDateStr();
     const pg = $('#tkPage'); if(pg.options.length<=1) pg.innerHTML = `<option value="">كل الصفحات</option>` + Object.keys(TK_VIEW_LBL).filter(k=>k!=='tracker').map(k=>`<option>${TK_VIEW_LBL[k]}</option>`).join('');
     const kd = $('#tkKind'); if(kd.options.length<=1) kd.innerHTML = `<option value="">كل الأنواع</option>` + Object.keys(TK_KIND).map(k=>`<option value="${k}">${TK_KIND[k][0]}</option>`).join('');
-    if(db && !TK.unsubPres){
-      TK.unsubPres = db.collection('trackerPresence').onSnapshot(snap=>{ TK.pres = snap.docs.map(d=>d.data()); tkRender(); }, err=>{ console.error('tracker presence', err); TK.unsubPres = null; });
-    }
     tkLoadDay($('#tkDate').value);
-    if(!TK.timer) TK.timer = setInterval(()=>{ if(currentView==='tracker') tkRender(); }, 20000);
+    if(!TK.timer) TK.timer = setInterval(()=>{ if(currentView==='tracker') tkRender(); }, 30000);
   }
   function tkCloseView(){
     tkStopLogs();
-    if(TK.unsubPres){ try{ TK.unsubPres(); }catch(e){} TK.unsubPres = null; }
     if(TK.timer){ clearInterval(TK.timer); TK.timer = null; }
   }
   $('#tkDate').addEventListener('change', ()=> tkLoadDay($('#tkDate').value || localDateStr()));
@@ -15347,6 +15356,7 @@ function pmApplyDeps(){
   $('#tkSearch').addEventListener('input', ()=>{ TK.shown = TK_PAGE; tkRender(); });
   $('#tkClear').addEventListener('click', ()=>{ $('#tkUser').value = ''; $('#tkPage').value = ''; $('#tkKind').value = ''; $('#tkSearch').value = ''; TK.shown = TK_PAGE; if($('#tkDate').value !== localDateStr()){ $('#tkDate').value = localDateStr(); tkLoadDay(localDateStr()); } else tkRender(); });
   $('#tkMore').addEventListener('click', ()=>{ TK.shown += TK_PAGE; tkRender(); });
+  $('#tkAll').addEventListener('click', ()=> tkLoadDay(TK.day, true));
   $('#tkNow').addEventListener('click', e=>{ const c = e.target.closest('[data-tk-user]'); if(!c) return; const sel = $('#tkUser'); sel.value = [...sel.options].some(o=>o.value===c.dataset.tkUser) ? c.dataset.tkUser : ''; TK.shown = TK_PAGE; tkRender(); $('#tkTbody').closest('.table-wrap').scrollIntoView({ behavior:'smooth', block:'start' }); });
   $('#tkExport').addEventListener('click', ()=>{
     const rows = tkFiltered();
@@ -15383,7 +15393,7 @@ function pmApplyDeps(){
   // ============ (ملف 92) تحديث تلقائي: أي نسخة أحدث تترفع على اللينك توصل لكل اللي فاتحين المنصة ============
   // رقم النسخة بيتخزّن في meta/appVersion. أول ما المدير العام يفتح نسخة أحدث، الرقم بيتحدّث، وكل اللي
   // فاتحين نسخة أقدم بيظهرلهم شريط "فيه نسخة جديدة" — والصفحة بتتحدّث لوحدها أول ما تبقى في الخلفية.
-  const APP_VER = 92;
+  const APP_VER = 93;
   let upStarted = false, upNewer = 0, upLast = -1;
   const upHosted = ()=> /^https?:$/.test(location.protocol);
   function upShowBar(ver){
