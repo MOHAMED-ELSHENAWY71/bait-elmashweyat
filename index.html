@@ -1523,6 +1523,17 @@ input[type=checkbox],input[type=radio]{accent-color:var(--ember);}
 .tk-line span{color:var(--muted);font-weight:700;white-space:nowrap;} .tk-line em{font-style:normal;font-weight:700;color:var(--ink);text-align:end;min-width:0;overflow-wrap:anywhere;}
 .tk-kind{display:inline-block;font-size:10.5px;font-weight:800;padding:1px 9px;border-radius:99px;color:#fff;background:var(--c,#6B7280);white-space:nowrap;}
 .tk-err{background:var(--bad-bg);color:var(--bad);border-radius:12px;padding:10px 14px;font-weight:700;font-size:13px;margin-bottom:10px;}
+
+/* ============ (ملف 94) لون صف الشكوى حسب الاستجابة ============ */
+#tbody tr.rw-done, #tbody tr.rw-done > td{background:#E7F4EA;}
+#tbody tr.rw-missed, #tbody tr.rw-missed > td{background:#FBE7E4;}
+#tbody tr.rw-done:hover > td{background:#DBEEDF;} #tbody tr.rw-missed:hover > td{background:#F7D9D4;}
+#tbody tr.rw-done > td:first-child{box-shadow:inset -4px 0 0 #3F7D63;}
+#tbody tr.rw-missed > td:first-child{box-shadow:inset -4px 0 0 #B3261E;}
+@media (max-width:880px){ table.cards-m #tbody tr.rw-done{border-color:#B9D9C2;} table.cards-m #tbody tr.rw-missed{border-color:#E9B9B2;} #tbody tr.rw-done > td:first-child, #tbody tr.rw-missed > td:first-child{box-shadow:none;} }
+.rw-legend{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;font-size:12px;font-weight:700;color:var(--muted);margin:0 0 8px;}
+.rw-legend span{display:inline-flex;align-items:center;gap:6px;}
+.rw-legend i{width:12px;height:12px;border-radius:4px;border:1px solid var(--line-2);display:inline-block;}
 </style>
 </head>
 <body>
@@ -1826,6 +1837,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--ember);}
           <button class="btn btn-ghost btn-sm" id="btnClearFilters">مسح الفلاتر</button>
         </div>
 
+        <div class="rw-legend"><span><i style="background:#E7F4EA;border-color:#3F7D63;"></i>اتاخد عليها إجراء</span><span><i style="background:#FBE7E4;border-color:#B3261E;"></i>عدّى 7 ساعات من غير إجراء</span><span><i style="background:#fff;"></i>لسه مستنية رد (في المهلة)</span></div>
         <div class="table-wrap">
           <div class="table-scroll">
           <table class="cards-m">
@@ -3420,7 +3432,7 @@ let takeawayCustomers = [];
   // بصمة نسخة الكود — بتتغيّر يدويًا مع كل نسخة جديدة بترفعها. الهدف إننا نقدر نتأكد إن جهاز
   // معيّن شغال بأحدث نسخة فعلًا ولا لسه واقف على نسخة قديمة متخبّية في كاش المتصفح (خصوصًا بعد
   // أي إصلاح مهم زي حماية بيانات المستخدمين) — ظاهرة في زرار "تشخيص مشكلة الحفظ".
-  const APP_BUILD = '2026-12-18 v47 (Tracker أخف: إرسال كل 3 دقايق وكتابة واحدة) · ملف 93';
+  const APP_BUILD = '2026-12-18 v48 (ألوان الشكاوى: أخضر/أحمر حسب الاستجابة) · ملف 94';
   const appDiag = { errors: [], writesStarted: 0, writesFinished: 0, lastWriteStartedAt: null, lastWriteOkAt: null, lastWriteErrorAt: null, stuckWarned: false };
   function logDiagError(source, msg){
     appDiag.errors.unshift({ ts: Date.now(), source, msg: String(msg).slice(0,300) });
@@ -4653,18 +4665,27 @@ function lockStartTs(c){ return c.createdAt || (c.date ? (new Date(c.date + 'T00
 function isTimeLocked(c){ return !!c && (Date.now() - lockStartTs(c)) >= LOCK_HOURS*3600000; }
 function isLockedForMe(c){ return isTimeLocked(c) && !canEditLocked(); }
 function lockBlock(c){ if(isLockedForMe(c)){ toast(LOCK_MSG); return true; } return false; }
-// كل دقيقة: لو شكوى عدّت الـ7 ساعات والمستخدم فاتحها أو واقف على القايمة، بتتقفل قدامه على طول
+
+  // ============ (ملف 94) لون صف الشكوى في القايمة ============
+  // أخضر = اتاخد عليها إجراء (تحديث/متابعة أو تغيير حالة) · أحمر = عدّى 7 ساعات من تسجيلها من غير أي إجراء · أبيض = لسه في المهلة
+  function complaintActed(c){
+    return !!c && ((c.status && c.status!=='جديدة') || (c.history||[]).some(h=> h && (h.type==='note' || h.type==='status' || h.type==='reopen')));
+  }
+  function complaintRowTone(c){ return complaintActed(c) ? 'rw-done' : (isTimeLocked(c) ? 'rw-missed' : ''); }
+  // كل دقيقة: لو شكوى عدّت الـ7 ساعات والمستخدم فاتحها أو واقف على القايمة، بتتقفل قدامه على طول (واللون بيتحدّث عند الكل)
 let lockTickN = -1;
 setInterval(()=>{
   try{
-    if(!currentUser || canEditLocked()) return;
+          if(!currentUser) return;
     const n = complaints.reduce((a,c)=> a + (isTimeLocked(c) ? 1 : 0), 0);
     if(n===lockTickN) return;
     const first = lockTickN < 0; lockTickN = n;
-    if(first) return;
-    const d = $('#detailOverlay');
-    if(d && d.classList.contains('open')){ const c = complaints.find(x=>x.id===d.dataset.id); if(c && isTimeLocked(c)){ d.classList.remove('open'); toast(LOCK_MSG); } }
-    if(editingId){ const c = complaints.find(x=>x.id===editingId); if(c && isTimeLocked(c)){ closeForm(); toast(LOCK_MSG); } }
+          if(first) return;
+      if(!canEditLocked()){
+        const d = $('#detailOverlay');
+        if(d && d.classList.contains('open')){ const c = complaints.find(x=>x.id===d.dataset.id); if(c && isTimeLocked(c)){ d.classList.remove('open'); toast(LOCK_MSG); } }
+        if(editingId){ const c = complaints.find(x=>x.id===editingId); if(c && isTimeLocked(c)){ closeForm(); toast(LOCK_MSG); } }
+      }
     if(currentView==='complaints') renderComplaintsView();
   }catch(e){}
 }, 60000);
@@ -8219,7 +8240,7 @@ setInterval(()=>{
           const lk = isLockedForMe(c);
     const reopenBadge = c.reopenCount ? `<span class="repeat-flag" style="color:var(--bad);background:var(--bad-bg);">أُعيد فتحها ×${c.reopenCount}</span>` : '';
           return `
-      <tr class="${lk?'row-locked':''}">
+      <tr class="${lk?'row-locked':''} ${complaintRowTone(c)}">
         <td><input type="checkbox" class="chk row-chk" data-id="${c.id}" ${checked}></td>
         <td class="mono muted" style="font-size:11px;">${c.displayCode||'—'}</td>
         <td><span class="tag tag-branch">${escapeHtml(c.branch)}</span></td>
@@ -15393,7 +15414,7 @@ function pmApplyDeps(){
   // ============ (ملف 92) تحديث تلقائي: أي نسخة أحدث تترفع على اللينك توصل لكل اللي فاتحين المنصة ============
   // رقم النسخة بيتخزّن في meta/appVersion. أول ما المدير العام يفتح نسخة أحدث، الرقم بيتحدّث، وكل اللي
   // فاتحين نسخة أقدم بيظهرلهم شريط "فيه نسخة جديدة" — والصفحة بتتحدّث لوحدها أول ما تبقى في الخلفية.
-  const APP_VER = 93;
+  const APP_VER = 94;
   let upStarted = false, upNewer = 0, upLast = -1;
   const upHosted = ()=> /^https?:$/.test(location.protocol);
   function upShowBar(ver){
