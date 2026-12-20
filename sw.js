@@ -12,3 +12,11 @@ self.addEventListener('fetch', e=>{
     }).catch(()=> caches.match(req).then(r=> r || caches.match('./')))
   );
 });
+// الضغط على إشعار رسالة المدير بيفتح المنصة (أو يرجّع نافذتها لقدام لو مفتوحة)
+self.addEventListener('notificationclick', e=>{
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type:'window', includeUncontrolled:true }).then(list=>{
+    for(const c of list){ if('focus' in c) return c.focus(); }
+    if(self.clients.openWindow) return self.clients.openWindow('./');
+  }));
+});

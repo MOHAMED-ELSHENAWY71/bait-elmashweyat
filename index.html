@@ -2767,22 +2767,17 @@ input[type=checkbox],input[type=radio]{accent-color:var(--ember);}
         <div class="form-grid">
           <div class="field"><label>نوع التحديث</label>
             <select id="detailUpdateType">
-              <option>تواصل مع العميل</option>
-              <option>إجراء / حل تم اتخاذه</option>
-              <option>اعتذار للعميل</option>
-              <option>ملاحظة داخلية</option>
-              <option>بيانات المسؤولية عن الخطأ</option>
-              <option>تحديث آخر</option>
+              <option selected>بيانات المسؤولية عن الخطأ</option>
             </select>
           </div>
-          <div class="field full" id="normalUpdateWrap">
+          <div class="field full" id="normalUpdateWrap" style="display:none;">
             <label>تفاصيل التحديث</label>
             <select id="cannedResponseSelect" style="margin-bottom:8px;">
               <option value="">— اختار رد جاهز (اختياري) —</option>
             </select>
             <textarea id="detailNoteInput" placeholder="اكتب تفاصيل التحديث... مثال: تم الاتصال بالعميل واعتذرنا، بننتظر توفر الصنف من المخزن"></textarea>
           </div>
-          <div class="field full" id="accountabilityUpdateWrap" style="display:none;">
+          <div class="field full" id="accountabilityUpdateWrap">
             <label>الإجراء الذي تم اتخاذه لمعالجة شكوى العميل</label>
             <textarea id="d_resolutionAction" placeholder="وصف تفصيلي للإجراء اللي اتعمل مع العميل لحل الشكوى..." style="margin-bottom:10px;"></textarea>
             <label>الشخص المتسبب في الخطأ</label>
@@ -2858,8 +2853,8 @@ input[type=checkbox],input[type=radio]{accent-color:var(--ember);}
               <label class="pm-item"><input type="checkbox" id="u_permStatus"><span>تغيير الحالة<em>جديدة / قيد المعالجة... (للشكاوى والمقترحات)</em></span></label>
               <label class="pm-item pm-sub1" id="u_permCloseStatusWrap"><input type="checkbox" id="u_permCloseStatus"><span>التقفيل النهائي<em>تم الحل / لم يتم الحل / لم يتم الرد / مش محتاج تواصل / تم التنفيذ / مش هينفذ</em></span></label>
               <label class="pm-item"><input type="checkbox" id="u_permNote"><span>كتابة تحديثات ومتابعات<em>من غير ما يغيّر الحالة أو البيانات</em></span></label>
-              <label class="pm-item pm-sub1" id="u_permFaultDataWrap"><input type="checkbox" id="u_permFaultData"><span>بيانات المسؤولية عن الخطأ<em>المتسبب، المدير المسؤول، الإجراء التأديبي</em></span></label>
-              <label class="pm-item pm-sub2" id="u_permFaultDataOnlyWrap"><input type="checkbox" id="u_permFaultDataOnly"><span>إجباري: ده النوع الوحيد اللي يظهر له في التحديثات</span></label>
+              <label class="pm-item pm-sub1" id="u_permFaultDataWrap"><input type="checkbox" id="u_permFaultData"><span>بيانات المسؤولية عن الخطأ<em>ده نوع التحديث الوحيد: من غيرها المستخدم مايقدرش يكتب تحديثات على الشكوى</em></span></label>
+              <label class="pm-item pm-sub2" id="u_permFaultDataOnlyWrap" hidden style="display:none !important;"><input type="checkbox" id="u_permFaultDataOnly"><span>إجباري: ده النوع الوحيد اللي يظهر له في التحديثات</span></label>
             <label class="pm-item" id="u_permEditLockedWrap"><input type="checkbox" id="u_permEditLocked"><span>التعامل مع الشكوى بعد 7 ساعات<em>من غيرها الشكوى بتتقفل عليه بعد 7 ساعات من تسجيلها: يشوفها بس، من غير فتح ولا تعديل ولا تحديث. المشرف مفتوحة له دايمًا</em></span></label>
             </div>
           </section>
@@ -3432,7 +3427,7 @@ let takeawayCustomers = [];
   // بصمة نسخة الكود — بتتغيّر يدويًا مع كل نسخة جديدة بترفعها. الهدف إننا نقدر نتأكد إن جهاز
   // معيّن شغال بأحدث نسخة فعلًا ولا لسه واقف على نسخة قديمة متخبّية في كاش المتصفح (خصوصًا بعد
   // أي إصلاح مهم زي حماية بيانات المستخدمين) — ظاهرة في زرار "تشخيص مشكلة الحفظ".
-  const APP_BUILD = '2026-12-18 v48 (ألوان الشكاوى: أخضر/أحمر حسب الاستجابة) · ملف 94';
+  const APP_BUILD = '2026-12-18 v50 (تنبيه حي برسالة المدير على الشكوى) · ملف 96';
   const appDiag = { errors: [], writesStarted: 0, writesFinished: 0, lastWriteStartedAt: null, lastWriteOkAt: null, lastWriteErrorAt: null, stuckWarned: false };
   function logDiagError(source, msg){
     appDiag.errors.unshift({ ts: Date.now(), source, msg: String(msg).slice(0,300) });
@@ -3856,7 +3851,8 @@ let takeawayCustomers = [];
       .limit(50)
       .onSnapshot({includeMetadataChanges:true}, snap=>{
       broadcasts = snap.docs.map(d=>d.data());
-      renderMessagesBadge();
+        renderMessagesBadge();
+        mgrAlertCheck();
       if($('#messagesOverlay').classList.contains('open')) renderBroadcastList();
     }, err=>{ console.error('Firestore broadcasts error', err); logDiagError('listener-broadcasts', err && err.message || err); });
 
@@ -4561,7 +4557,7 @@ let takeawayCustomers = [];
   // مفيش permissions محفوظة) — المستخدم لازم يكون فعليًا معاه المفتاح ده = true صراحةً عشان يتفرض
   // عليه، وأي مستخدم قديم من غير permissions object (يعني صلاحياته كاملة) أبدًا مش بيتفرض عليه.
   function isFaultOnlyUser(){
-    return !!(currentUser && currentUser.role!=='admin' && currentUser.permissions && currentUser.permissions.faultDataOnly===true && can('faultData'));
+    return true; // (ملف 95) "بيانات المسؤولية عن الخطأ" بقى نوع التحديث الوحيد والإجباري لكل المستخدمين
   }
   // بترجّع قايمة "نوع التحديث" لحالتها الافتراضية — بس بتاخد في الاعتبار وضع الإجبار
   // (isFaultOnlyUser): بدل ما ترجعله لأول خيار عادي، بترجعله لـ"بيانات المسؤولية عن الخطأ"
@@ -4711,7 +4707,7 @@ setInterval(()=>{
     const detailStatusSel = $('#detailStatusSelect'); if(detailStatusSel){ detailStatusSel.disabled = !can('status'); restrictClosingOptions(detailStatusSel, 'complaint'); }
     const addUpdateBtn = $('#btnAddUpdate'); if(addUpdateBtn) addUpdateBtn.style.display = can('note') ? '' : 'none';
     const noteInput = $('#detailNoteInput'); if(noteInput) noteInput.style.display = can('note') ? '' : 'none';
-    const updatePanel = $('#addUpdatePanel'); if(updatePanel) updatePanel.style.display = can('note') ? '' : 'none';
+    const updatePanel = $('#addUpdatePanel'); if(updatePanel) updatePanel.style.display = (can('note') && can('faultData')) ? '' : 'none';
     const followUpPanel = $('#followUpPanel'); if(followUpPanel) followUpPanel.style.display = can('note') ? '' : 'none';
     // خيار "بيانات المسؤولية عن الخطأ" حساس (بيسجّل اسم الموظف المتسبب في الخطأ والإجراء
     // التأديبي بتاعه) — فبنقفله في القايمة (disabled، يفضل ظاهر بس مش قابل للاختيار) لو
@@ -7670,6 +7666,7 @@ setInterval(()=>{
     return { html:`هغيّر حالة الشكوى <b>${bE(c.displayCode)}</b> (${bE(c.customerName||'')} — ${bE(c.branch||'')}) من «${bE(c.status)}» لـ <b>«${bE(to)}»</b>.${(to==='تم الحل' && !(c.actionTaken||c.resolutionAction||'').trim())?'<div class="bt-warn">'+BI.alert+'مفيش إجراء متسجل على الشكوى دي — ممكن تضيف تحديث بالحل الأول.</div>':''}<br>أنفّذ؟`, confirm:true };
   }
   function botAddNote(E, text){
+    return { html:'التحديثات على الشكاوى بقت نوع واحد بس: <b>بيانات المسؤولية عن الخطأ</b>، وبتتسجل من شاشة تتبع الشكوى نفسها (الإجراء، المتسبب، المدير المسؤول، الإجراء التصحيحي).' };
     if(!can('note')) return { html:'معندكش صلاحية إضافة تحديثات.' };
       const c = botTargetComplaint(E); if(!c) return { html:'مش لاقي الشكوى دي — ابعتلي الكود زي BM-T-12.' };
   if(isLockedForMe(c)) return { html:`الشكوى <b>${bE(c.displayCode||'')}</b> مقفولة — عدّى على تسجيلها أكتر من ${LOCK_HOURS} ساعات، والمدير أو المشرف بس اللي يقدروا يعدّلوا فيها.` };
@@ -7710,6 +7707,7 @@ setInterval(()=>{
   async function botRunPending(){
     const p = BOT.pending; BOT.pending = null;
     if(!p) return { html:'مفيش عملية مستنية.' };
+        if(p.type==='note') return { html:'التحديثات بقت بتتسجل من شاشة تتبع الشكوى (بيانات المسؤولية عن الخطأ).' };
     if(p.type==='status' || p.type==='note'){
           const c = complaints.find(x=>x.id===p.id); if(!c) return { html:'الشكوى مش موجودة دلوقتي.' };
     if(isLockedForMe(c)) return { html:`الشكوى <b>${bE(c.displayCode||'')}</b> مقفولة — عدّى على تسجيلها أكتر من ${LOCK_HOURS} ساعات، والمدير أو المشرف بس اللي يقدروا يعدّلوا فيها.` };
@@ -8441,7 +8439,9 @@ setInterval(()=>{
         <div class="ur-avatar">${escapeHtml((b.senderName||'م').trim().charAt(0))}</div>
         <div class="ur-info">
           <div class="ur-name">${escapeHtml(b.senderName||'المدير')} <span class="ur-meta" style="font-weight:600;">— ${fmtTs(b.createdAt)}</span></div>
+          ${b.kind==='cmpAlert' ? `<div style="font-size:11.5px;font-weight:800;color:#B3261E;margin-top:3px;">تنبيه على الشكوى ${escapeHtml(b.code||'')} — ${escapeHtml(b.customerName||'')}</div>` : ''}
           <div style="font-size:13px;color:var(--char-2);margin-top:3px;white-space:pre-wrap;">${escapeHtml(b.text||'')}</div>
+          ${(b.kind==='cmpAlert' && isAdmin) ? `<div class="ur-meta" style="margin-top:4px;font-weight:700;">${(()=>{ const ids = Object.keys(b.seen||{}); if(!ids.length) return 'لسه محدش أكّد إنه شافها'; return 'شافها (' + ids.length + '): ' + ids.map(id=>{ const u = (settings.users||[]).find(x=>x.id===id); return escapeHtml(u ? (u.name||u.username) : 'مستخدم'); }).join('، '); })()}</div>` : ''}
         </div>
         ${isAdmin ? `<button class="icon-btn btnDeleteBroadcast" data-id="${b.id}" title="حذف الرسالة"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0-1 14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2L4 6"/></svg></button>` : ''}
       </div>`).join('') : `<p class="muted">لسه مفيش رسائل</p>`;
@@ -10990,7 +10990,8 @@ setInterval(()=>{
       $('#detailSummary').innerHTML = buildDetailSummary(c);
       $('#detailTimeline').innerHTML = buildTimeline(c);
       await persist([c.id]);
-      toast('تم حفظ بيانات المسؤولية');
+            toast('تم حفظ بيانات المسؤولية');
+      mgrAlertSend(c, parts.join('\n'));
       resetUpdateTypeSelect();
       }finally{
         updateBtn.disabled = false;
@@ -12780,7 +12781,8 @@ setInterval(()=>{
     setTimeout(seedKnownBranchEmailjsConfigs, 5000);
         try{ botAutoWelcome(); }catch(e){ console.error('bot welcome', e); }
         try{ tkOnLogin(opts); }catch(e){ console.error('tracker login', e); }
-    try{ upWatch(); }catch(e){ console.error('update watch', e); }
+        try{ upWatch(); }catch(e){ console.error('update watch', e); }
+    try{ mgrAlertCheck(); maPermissionBar(); }catch(e){ console.error('mgr alert', e); }
   }
   function renderSidebarUser(){
     if(!currentUser){ $('#sbUser').innerHTML=''; return; }
@@ -12794,8 +12796,9 @@ setInterval(()=>{
     `;
     $('#btnLogout').addEventListener('click', ()=>{
             logAudit('تسجيل خروج', {});
-      try{ tkOnLogout(); }catch(e){}
+            try{ tkOnLogout(); }catch(e){}
       currentUser = null;
+      try{ mgrAlertCheck(); }catch(e){}
       try{ localStorage.removeItem('bm_session_uid'); }catch(e){}
       $('#loginError').classList.remove('show');
       $('#login_username').value=''; $('#login_password').value='';
@@ -15414,7 +15417,7 @@ function pmApplyDeps(){
   // ============ (ملف 92) تحديث تلقائي: أي نسخة أحدث تترفع على اللينك توصل لكل اللي فاتحين المنصة ============
   // رقم النسخة بيتخزّن في meta/appVersion. أول ما المدير العام يفتح نسخة أحدث، الرقم بيتحدّث، وكل اللي
   // فاتحين نسخة أقدم بيظهرلهم شريط "فيه نسخة جديدة" — والصفحة بتتحدّث لوحدها أول ما تبقى في الخلفية.
-  const APP_VER = 94;
+  const APP_VER = 96;
   let upStarted = false, upNewer = 0, upLast = -1;
   const upHosted = ()=> /^https?:$/.test(location.protocol);
   function upShowBar(ver){
@@ -15441,6 +15444,114 @@ function pmApplyDeps(){
   }
   // لما المستخدم يسيب الصفحة (تاب تاني / قفل الشاشة) وفيه نسخة أحدث: نحدّث من غير ما نقطع عليه شغله
   document.addEventListener('visibilitychange', ()=>{ try{ if(upNewer && upHosted() && document.visibilityState==='hidden' && !document.querySelector('.overlay.open')) location.reload(); }catch(e){} });
+
+  // ============ (ملف 96) رسالة المدير على الشكوى — تنبيه حي لكل المستخدمين ============
+  // لما المدير العام يحفظ تحديث على شكوى، بيتبعت تنبيه (مستند في broadcasts بنوع cmpAlert) لكل اللي شايفين
+  // فرع الشكوى: نافذة فوق أي شاشة + صوت + إشعار من المتصفح لو الصفحة في الخلفية. اللي كان قافل المنصة
+  // بيظهرله أول ما يفتح. التنبيه بيفضل لحد ما المستخدم يدوس "شفتها" — وبيتسجّل مين شافها.
+  const MA_MAX_AGE = 48*3600*1000;
+  const MA = { open:null, timer:null, beeps:0, title:document.title, flash:null, known:new Set(), first:true };
+  function maLocalAcked(){ try{ return new Set(JSON.parse(localStorage.getItem('bm_ma_acked') || '[]')); }catch(e){ return new Set(); } }
+  function maLocalAck(id){ try{ const s = [...maLocalAcked(), id].slice(-200); localStorage.setItem('bm_ma_acked', JSON.stringify(s)); }catch(e){} }
+  function maPending(){
+    if(!currentUser || !can('viewComplaints')) return [];
+    const vb = userVisibleBranches(), acked = maLocalAcked(), now = Date.now();
+    return broadcasts.filter(b=> b && b.kind==='cmpAlert' && b.senderId!==currentUser.id && (now - (b.createdAt||0)) < MA_MAX_AGE
+      && (!vb || !b.branch || vb.includes(b.branch)) && !(b.seen && b.seen[currentUser.id]) && !acked.has(b.id))
+      .sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
+  }
+  function maNotifySystem(b){
+    try{
+      if(!window.Notification || Notification.permission!=='granted' || document.visibilityState==='visible') return;
+      const title = 'رسالة من المدير — لازم تبص عليها';
+      const opts = { body: `${b.code||''} — ${b.customerName||''}\n${String(b.text||'').slice(0,140)}`, tag:'ma-'+b.id, icon:'icon-192.png', badge:'icon-192.png', requireInteraction:true, dir:'rtl', lang:'ar' };
+      if(navigator.serviceWorker && navigator.serviceWorker.ready && /^https?:$/.test(location.protocol)){
+        navigator.serviceWorker.ready.then(reg=>reg.showNotification(title, opts)).catch(()=>{ try{ new Notification(title, opts); }catch(e){} });
+      }else new Notification(title, opts);
+    }catch(e){}
+  }
+  function maStopAttention(){
+    if(MA.timer){ clearInterval(MA.timer); MA.timer = null; }
+    if(MA.flash){ clearInterval(MA.flash); MA.flash = null; }
+    document.title = MA.title;
+  }
+  function maShow(b){
+    MA.open = b.id;
+    let ov = document.getElementById('maOverlay');
+    if(!ov){
+      ov = document.createElement('div'); ov.id = 'maOverlay';
+      ov.style.cssText = 'position:fixed;inset:0;z-index:99990;background:rgba(20,16,14,.72);display:flex;align-items:center;justify-content:center;padding:16px;';
+      document.body.appendChild(ov);
+    }
+    const c = complaints.find(x=>x.id===b.complaintId);
+    const canOpen = !!c && !isLockedForMe(c);
+    const left = maPending().length - 1;
+    ov.innerHTML = `<div style="background:#fff;border-radius:18px;max-width:520px;width:100%;box-shadow:0 30px 80px -20px rgba(0,0,0,.6);overflow:hidden;border-top:6px solid #B3261E;">
+      <div style="padding:18px 20px 6px;">
+        <div style="font-size:12px;font-weight:800;color:#B3261E;margin-bottom:4px;">رسالة من المدير — لازم تبص عليها${left>0 ? ` (وفيه ${left} كمان)` : ''}</div>
+        <h3 style="margin:0;font-size:17px;font-weight:800;color:#1B1E24;">${escapeHtml(b.senderName||'المدير')} كتب تحديث على الشكوى ${escapeHtml(b.code||'')}</h3>
+        <div style="font-size:12px;color:#6B7280;font-weight:700;margin-top:4px;">${escapeHtml(b.customerName||'—')}${b.branch ? ' · ' + escapeHtml(b.branch) : ''} · ${fmtTs(b.createdAt)}</div>
+      </div>
+      <div style="margin:10px 20px 4px;padding:12px 14px;background:#FBF3EC;border:1px solid #E8CDB9;border-radius:12px;font-size:14px;font-weight:700;color:#262A31;white-space:pre-wrap;max-height:42vh;overflow:auto;">${escapeHtml(b.text||'')}</div>
+      <div style="display:flex;gap:10px;justify-content:flex-start;flex-wrap:wrap;padding:14px 20px 18px;">
+        <button type="button" class="btn btn-primary" id="maAck">تمام، شفتها</button>
+        ${canOpen ? `<button type="button" class="btn btn-ghost" id="maOpen">افتح الشكوى</button>` : ''}
+      </div>
+    </div>`;
+    ov.style.display = 'flex';
+    document.getElementById('maAck').addEventListener('click', ()=> maAck(b, false));
+    const ob = document.getElementById('maOpen'); if(ob) ob.addEventListener('click', ()=> maAck(b, true));
+    maStopAttention();
+    MA.beeps = 0;
+    MA.timer = setInterval(()=>{ if(MA.beeps++ < 10) playAlertBeep(); }, 60000);
+    MA.flash = setInterval(()=>{ document.title = document.title===MA.title ? '🔴 رسالة من المدير' : MA.title; }, 1200);
+  }
+  function maAck(b, openIt){
+    maLocalAck(b.id);
+    if(!b.seen) b.seen = {};
+    b.seen[currentUser.id] = Date.now();
+    if(db){ try{ db.collection('broadcasts').doc(b.id).update({ ['seen.' + currentUser.id]: Date.now() }).catch(e=>console.error('alert ack', e)); }catch(e){} }
+    MA.open = null; maStopAttention();
+    const ov = document.getElementById('maOverlay'); if(ov) ov.style.display = 'none';
+    if(openIt){ try{ switchView('complaints'); openDetail(b.complaintId); }catch(e){} }
+    mgrAlertCheck();
+  }
+  // بتتنادى مع كل تحديث لقايمة الرسائل ومع كل دخول
+  function mgrAlertCheck(){
+    try{
+      if(!currentUser){ const ov = document.getElementById('maOverlay'); if(ov) ov.style.display = 'none'; MA.open = null; maStopAttention(); return; }
+      const pend = maPending();
+      const fresh = pend.filter(b=>!MA.known.has(b.id));
+      pend.forEach(b=>MA.known.add(b.id));
+      if(fresh.length){ playAlertBeep(); fresh.forEach(maNotifySystem); }
+      if(MA.open && pend.some(b=>b.id===MA.open)) return; // التنبيه المعروض لسه مستني
+      if(pend.length) maShow(pend[0]);
+      else { const ov = document.getElementById('maOverlay'); if(ov) ov.style.display = 'none'; MA.open = null; maStopAttention(); }
+    }catch(e){ console.error('mgr alert', e); }
+  }
+  // المدير العام بس: بيبعت التنبيه بعد حفظ التحديث
+  function mgrAlertSend(c, text){
+    try{
+      if(!currentUser || currentUser.role!=='admin' || !c || !text) return;
+      const b = { id: uid(), kind:'cmpAlert', text: String(text).slice(0, 1200), senderId: currentUser.id, senderName: currentUser.name || 'المدير', createdAt: Date.now(), complaintId: c.id, code: c.displayCode || '', customerName: c.customerName || '', branch: c.branch || '', seen: {} };
+      broadcasts.push(b);
+      if(db) db.collection('broadcasts').doc(b.id).set(b).then(()=>toast('اتبعت تنبيه بالتحديث لكل المستخدمين')).catch(e=>{ console.error('alert send', e); toast('التحديث اتحفظ، بس التنبيه ماتبعتش للمستخدمين'); });
+    }catch(e){ console.error('alert send', e); }
+  }
+  // شريط صغير لتفعيل إشعارات المتصفح (لازم ضغطة من المستخدم نفسه)
+  function maPermissionBar(){
+    try{
+      if(!currentUser || currentUser.role==='admin' || !window.Notification || Notification.permission!=='default') return;
+      if(localStorage.getItem('bm_ma_permAsked')==='1' || document.getElementById('maPermBar')) return;
+      const bar = document.createElement('div'); bar.id = 'maPermBar';
+      bar.style.cssText = 'position:fixed;bottom:14px;right:14px;left:14px;max-width:460px;margin:0 auto;z-index:9000;background:#1B1E24;color:#fff;border-radius:14px;padding:12px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;font-weight:700;box-shadow:0 14px 40px -14px rgba(0,0,0,.6);';
+      bar.innerHTML = `<span style="flex:1;min-width:180px;">فعّل الإشعارات عشان رسائل المدير توصلك حتى لو المنصة في الخلفية</span><button type="button" id="maPermYes" style="background:#C8571A;color:#fff;border:none;border-radius:99px;padding:6px 16px;font-weight:800;font-family:inherit;cursor:pointer;">تفعيل</button><button type="button" id="maPermNo" style="background:transparent;color:#bbb;border:none;font-family:inherit;font-weight:700;cursor:pointer;">مش دلوقتي</button>`;
+      document.body.appendChild(bar);
+      const done = ()=>{ try{ localStorage.setItem('bm_ma_permAsked','1'); }catch(e){} bar.remove(); };
+      document.getElementById('maPermYes').addEventListener('click', ()=>{ try{ Notification.requestPermission().then(p=>{ toast(p==='granted' ? 'اتفعّلت الإشعارات على الجهاز ده' : 'الإشعارات متقفلة من المتصفح'); }).catch(()=>{}); }catch(e){} done(); });
+      document.getElementById('maPermNo').addEventListener('click', done);
+    }catch(e){}
+  }
 
   // ============ init ============
   const now = new Date();
