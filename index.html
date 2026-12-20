@@ -2761,6 +2761,17 @@ input[type=checkbox],input[type=radio]{accent-color:var(--ember);}
       <h3 style="font-size:13.5px;font-weight:800;color:var(--char-2);margin-bottom:12px;">سجل المتابعة</h3>
       <div class="timeline" id="detailTimeline"></div>
 
+      <div class="panel" id="mgrReplyPanel" style="margin-top:16px;padding:14px;display:none;border-inline-start:4px solid #C8571A;">
+        <h3 style="margin-bottom:4px;font-size:13px;">رد المدير العام على الإجراء</h3>
+        <p style="font-size:11.5px;color:var(--muted);font-weight:700;margin-bottom:10px;">الرد بيتسجّل في سجل الشكوى، وبيوصل فورًا كتنبيه لكل مستخدمي فرع الشكوى</p>
+        <div class="field full" style="margin:0;"><textarea id="mgrReplyText" style="width:100%;min-height:84px;" placeholder="اكتب ردك أو تعليقك على الإجراء اللي اتاخد..."></textarea></div>
+        <label id="mgrReplyEmailWrap" style="display:flex;gap:8px;align-items:flex-start;font-size:12.5px;font-weight:700;margin-top:8px;cursor:pointer;"><input type="checkbox" class="chk" id="mgrReplyEmail" checked><span id="mgrReplyEmailLbl">ابعت كمان إيميل لبريد الفرع</span></label>
+        <p id="mgrReplyEmailNote" class="muted" style="display:none;font-size:11.5px;font-weight:700;margin:8px 0 0;"></p>
+        <div style="display:flex;justify-content:flex-end;margin-top:8px;">
+          <button class="btn btn-primary btn-sm" id="btnMgrReply" type="button">إرسال الرد</button>
+        </div>
+      </div>
+
       <div class="panel" id="addUpdatePanel" style="margin-top:16px;padding:14px;">
         <h3 style="margin-bottom:4px;font-size:13px;">إضافة تحديث رسمي على الشكوى</h3>
         <p class="update-by" id="updateByLine" style="font-size:11.5px;color:var(--muted);font-weight:700;margin-bottom:12px;"></p>
@@ -3427,7 +3438,7 @@ let takeawayCustomers = [];
   // بصمة نسخة الكود — بتتغيّر يدويًا مع كل نسخة جديدة بترفعها. الهدف إننا نقدر نتأكد إن جهاز
   // معيّن شغال بأحدث نسخة فعلًا ولا لسه واقف على نسخة قديمة متخبّية في كاش المتصفح (خصوصًا بعد
   // أي إصلاح مهم زي حماية بيانات المستخدمين) — ظاهرة في زرار "تشخيص مشكلة الحفظ".
-  const APP_BUILD = '2026-12-18 v50 (تنبيه حي برسالة المدير على الشكوى) · ملف 96';
+  const APP_BUILD = '2026-12-18 v51 (رد المدير العام على الإجراء + إيميل للفرع) · ملف 97';
   const appDiag = { errors: [], writesStarted: 0, writesFinished: 0, lastWriteStartedAt: null, lastWriteOkAt: null, lastWriteErrorAt: null, stuckWarned: false };
   function logDiagError(source, msg){
     appDiag.errors.unshift({ ts: Date.now(), source, msg: String(msg).slice(0,300) });
@@ -4665,7 +4676,7 @@ function lockBlock(c){ if(isLockedForMe(c)){ toast(LOCK_MSG); return true; } ret
   // ============ (ملف 94) لون صف الشكوى في القايمة ============
   // أخضر = اتاخد عليها إجراء (تحديث/متابعة أو تغيير حالة) · أحمر = عدّى 7 ساعات من تسجيلها من غير أي إجراء · أبيض = لسه في المهلة
   function complaintActed(c){
-    return !!c && ((c.status && c.status!=='جديدة') || (c.history||[]).some(h=> h && (h.type==='note' || h.type==='status' || h.type==='reopen')));
+    return !!c && ((c.status && c.status!=='جديدة') || (c.history||[]).some(h=> h && (h.type==='status' || h.type==='reopen' || (h.type==='note' && !String(h.text||'').startsWith('رد المدير العام:')))));
   }
   function complaintRowTone(c){ return complaintActed(c) ? 'rw-done' : (isTimeLocked(c) ? 'rw-missed' : ''); }
   // كل دقيقة: لو شكوى عدّت الـ7 ساعات والمستخدم فاتحها أو واقف على القايمة، بتتقفل قدامه على طول (واللون بيتحدّث عند الكل)
@@ -4708,6 +4719,7 @@ setInterval(()=>{
     const addUpdateBtn = $('#btnAddUpdate'); if(addUpdateBtn) addUpdateBtn.style.display = can('note') ? '' : 'none';
     const noteInput = $('#detailNoteInput'); if(noteInput) noteInput.style.display = can('note') ? '' : 'none';
     const updatePanel = $('#addUpdatePanel'); if(updatePanel) updatePanel.style.display = (can('note') && can('faultData')) ? '' : 'none';
+    const replyPanel = $('#mgrReplyPanel'); if(replyPanel) replyPanel.style.display = (currentUser && currentUser.role==='admin') ? '' : 'none';
     const followUpPanel = $('#followUpPanel'); if(followUpPanel) followUpPanel.style.display = can('note') ? '' : 'none';
     // خيار "بيانات المسؤولية عن الخطأ" حساس (بيسجّل اسم الموظف المتسبب في الخطأ والإجراء
     // التأديبي بتاعه) — فبنقفله في القايمة (disabled، يفضل ظاهر بس مش قابل للاختيار) لو
@@ -8439,7 +8451,7 @@ setInterval(()=>{
         <div class="ur-avatar">${escapeHtml((b.senderName||'م').trim().charAt(0))}</div>
         <div class="ur-info">
           <div class="ur-name">${escapeHtml(b.senderName||'المدير')} <span class="ur-meta" style="font-weight:600;">— ${fmtTs(b.createdAt)}</span></div>
-          ${b.kind==='cmpAlert' ? `<div style="font-size:11.5px;font-weight:800;color:#B3261E;margin-top:3px;">تنبيه على الشكوى ${escapeHtml(b.code||'')} — ${escapeHtml(b.customerName||'')}</div>` : ''}
+          ${b.kind==='cmpAlert' ? `<div style="font-size:11.5px;font-weight:800;color:#B3261E;margin-top:3px;">${b.sub==='reply' ? 'رد المدير على الشكوى' : 'تنبيه على الشكوى'} ${escapeHtml(b.code||'')} — ${escapeHtml(b.customerName||'')}</div>` : ''}
           <div style="font-size:13px;color:var(--char-2);margin-top:3px;white-space:pre-wrap;">${escapeHtml(b.text||'')}</div>
           ${(b.kind==='cmpAlert' && isAdmin) ? `<div class="ur-meta" style="margin-top:4px;font-weight:700;">${(()=>{ const ids = Object.keys(b.seen||{}); if(!ids.length) return 'لسه محدش أكّد إنه شافها'; return 'شافها (' + ids.length + '): ' + ids.map(id=>{ const u = (settings.users||[]).find(x=>x.id===id); return escapeHtml(u ? (u.name||u.username) : 'مستخدم'); }).join('، '); })()}</div>` : ''}
         </div>
@@ -10851,9 +10863,10 @@ setInterval(()=>{
     `;
   }
   function openDetail(id){
-  const c = complaints.find(x=>x.id===id);
-  if(!c) return;
-  if(lockBlock(c)) return;
+    const c = complaints.find(x=>x.id===id);
+    if(!c) return;
+    if(lockBlock(c)) return;
+    try{ mgrReplyPrep(c); }catch(e){}
     $('#detailOverlay').dataset.id = id;
     $('#detailTitle').textContent = `تتبع شكوى ${c.displayCode||''} — ${c.customerName}`;
     $('#detailStepper').innerHTML = buildStepper(c);
@@ -15417,7 +15430,7 @@ function pmApplyDeps(){
   // ============ (ملف 92) تحديث تلقائي: أي نسخة أحدث تترفع على اللينك توصل لكل اللي فاتحين المنصة ============
   // رقم النسخة بيتخزّن في meta/appVersion. أول ما المدير العام يفتح نسخة أحدث، الرقم بيتحدّث، وكل اللي
   // فاتحين نسخة أقدم بيظهرلهم شريط "فيه نسخة جديدة" — والصفحة بتتحدّث لوحدها أول ما تبقى في الخلفية.
-  const APP_VER = 96;
+  const APP_VER = 97;
   let upStarted = false, upNewer = 0, upLast = -1;
   const upHosted = ()=> /^https?:$/.test(location.protocol);
   function upShowBar(ver){
@@ -15489,7 +15502,7 @@ function pmApplyDeps(){
     ov.innerHTML = `<div style="background:#fff;border-radius:18px;max-width:520px;width:100%;box-shadow:0 30px 80px -20px rgba(0,0,0,.6);overflow:hidden;border-top:6px solid #B3261E;">
       <div style="padding:18px 20px 6px;">
         <div style="font-size:12px;font-weight:800;color:#B3261E;margin-bottom:4px;">رسالة من المدير — لازم تبص عليها${left>0 ? ` (وفيه ${left} كمان)` : ''}</div>
-        <h3 style="margin:0;font-size:17px;font-weight:800;color:#1B1E24;">${escapeHtml(b.senderName||'المدير')} كتب تحديث على الشكوى ${escapeHtml(b.code||'')}</h3>
+        <h3 style="margin:0;font-size:17px;font-weight:800;color:#1B1E24;">${escapeHtml(b.senderName||'المدير')} ${b.sub==='reply' ? 'رد على' : 'كتب تحديث على'} الشكوى ${escapeHtml(b.code||'')}</h3>
         <div style="font-size:12px;color:#6B7280;font-weight:700;margin-top:4px;">${escapeHtml(b.customerName||'—')}${b.branch ? ' · ' + escapeHtml(b.branch) : ''} · ${fmtTs(b.createdAt)}</div>
       </div>
       <div style="margin:10px 20px 4px;padding:12px 14px;background:#FBF3EC;border:1px solid #E8CDB9;border-radius:12px;font-size:14px;font-weight:700;color:#262A31;white-space:pre-wrap;max-height:42vh;overflow:auto;">${escapeHtml(b.text||'')}</div>
@@ -15530,12 +15543,13 @@ function pmApplyDeps(){
     }catch(e){ console.error('mgr alert', e); }
   }
   // المدير العام بس: بيبعت التنبيه بعد حفظ التحديث
-  function mgrAlertSend(c, text){
+  function mgrAlertSend(c, text, sub){
     try{
       if(!currentUser || currentUser.role!=='admin' || !c || !text) return;
       const b = { id: uid(), kind:'cmpAlert', text: String(text).slice(0, 1200), senderId: currentUser.id, senderName: currentUser.name || 'المدير', createdAt: Date.now(), complaintId: c.id, code: c.displayCode || '', customerName: c.customerName || '', branch: c.branch || '', seen: {} };
+      if(sub) b.sub = sub;
       broadcasts.push(b);
-      if(db) db.collection('broadcasts').doc(b.id).set(b).then(()=>toast('اتبعت تنبيه بالتحديث لكل المستخدمين')).catch(e=>{ console.error('alert send', e); toast('التحديث اتحفظ، بس التنبيه ماتبعتش للمستخدمين'); });
+      if(db) db.collection('broadcasts').doc(b.id).set(b).then(()=>toast(sub==='reply' ? 'الرد وصل كتنبيه لمستخدمي الفرع' : 'اتبعت تنبيه بالتحديث لكل المستخدمين')).catch(e=>{ console.error('alert send', e); toast('التحديث اتحفظ، بس التنبيه ماتبعتش للمستخدمين'); });
     }catch(e){ console.error('alert send', e); }
   }
   // شريط صغير لتفعيل إشعارات المتصفح (لازم ضغطة من المستخدم نفسه)
@@ -15552,6 +15566,54 @@ function pmApplyDeps(){
       document.getElementById('maPermNo').addEventListener('click', done);
     }catch(e){}
   }
+
+
+  // ============ (ملف 97) رد المدير العام على الإجراء ============
+  // خانة للمدير العام بس في شاشة التتبع: الرد بيتسجّل في سجل الشكوى، وبيتبعت كتنبيه حي لمستخدمي الفرع
+  // (نفس تنبيه ملف 96)، واختياريًا إيميل لبريد الفرع عشان يوصل حتى لو المنصة مقفولة عندهم.
+  function mgrReplyEmailTarget(c){
+    try{
+      const emails = (emailForBranch(c.branch) || '').split(',').map(x=>x.trim()).filter(Boolean).join(',');
+      const cr = emailjsCredsForBranch(c.branch) || {};
+      return (emails && cr.serviceId && cr.templateId && cr.publicKey && window.emailjs) ? { emails, creds: cr } : null;
+    }catch(e){ return null; }
+  }
+  function mgrReplyPrep(c){
+    const t = $('#mgrReplyText'); if(!t) return;
+    t.value = '';
+    const tg = mgrReplyEmailTarget(c);
+    $('#mgrReplyEmailWrap').style.display = tg ? 'flex' : 'none';
+    $('#mgrReplyEmail').checked = !!tg;
+    if(tg) $('#mgrReplyEmailLbl').textContent = 'ابعت كمان إيميل لبريد فرع ' + (c.branch||'') + ' (' + tg.emails + ') — عشان يوصل حتى لو المنصة مقفولة';
+    const note = $('#mgrReplyEmailNote');
+    note.style.display = tg ? 'none' : '';
+    note.textContent = tg ? '' : 'مفيش بريد أو اشتراك إيميل متسجّل لفرع ' + (c.branch||'') + ' في الإعدادات — الرد هيوصل كتنبيه جوه المنصة بس.';
+  }
+  $('#btnMgrReply').addEventListener('click', async ()=>{
+    if(!currentUser || currentUser.role!=='admin'){ toast('الرد ده متاح للمدير العام بس'); return; }
+    const btn = $('#btnMgrReply'); if(btn.disabled) return;
+    const c = complaints.find(x=>x.id===$('#detailOverlay').dataset.id); if(!c) return;
+    const text = $('#mgrReplyText').value.trim();
+    if(!text){ toast('اكتب الرد الأول'); return; }
+    btn.disabled = true; const old = btn.innerHTML; btn.innerHTML = `جاري الإرسال...<span class="btn-spinner"></span>`;
+    try{
+      pushHistory(c, 'note', `رد المدير العام: ${text}`);
+      c.updatedAt = Date.now();
+      $('#detailTimeline').innerHTML = buildTimeline(c);
+      await persist([c.id]);
+      mgrAlertSend(c, text, 'reply');
+      const tg = $('#mgrReplyEmail').checked ? mgrReplyEmailTarget(c) : null;
+      if(tg){
+        const link = /^https?:$/.test(location.protocol) ? ('\n\nافتح المنصة: ' + location.origin + location.pathname) : '';
+        const msg = `رد من ${currentUser.name || 'المدير العام'} على الشكوى ${c.displayCode||''}\nالعميل: ${c.customerName||'—'}\nالفرع: ${c.branch||'—'}\n\nالرد:\n${text}${link}`;
+        sendEmailAlert(`رد المدير العام على الشكوى ${c.displayCode||''} — ${c.branch||''}`, msg, tg.emails, tg.creds)
+          .then(ok=> toast(ok ? 'واتبعت إيميل لبريد الفرع' : 'الرد اتسجّل ووصل كتنبيه، بس الإيميل ماتبعتش'));
+      }
+      $('#mgrReplyText').value = '';
+      toast('تم تسجيل الرد');
+    }catch(e){ console.error('mgr reply', e); toast('حصل خطأ في إرسال الرد'); }
+    finally{ btn.disabled = false; btn.innerHTML = old; }
+  });
 
   // ============ init ============
   const now = new Date();
